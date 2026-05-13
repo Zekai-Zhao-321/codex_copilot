@@ -89,6 +89,16 @@ impl Provider {
         is_azure_responses_provider(&self.name, Some(&self.base_url))
     }
 
+    pub fn is_github_copilot_endpoint(&self) -> bool {
+        let Ok(url) = Url::parse(&self.base_url) else {
+            return false;
+        };
+        url.host_str().is_some_and(|host| {
+            host.eq_ignore_ascii_case("api.githubcopilot.com")
+                || host.to_ascii_lowercase().starts_with("copilot-api.")
+        })
+    }
+
     pub fn websocket_url_for_path(&self, path: &str) -> Result<Url, url::ParseError> {
         let mut url = Url::parse(&self.url_for_path(path))?;
 

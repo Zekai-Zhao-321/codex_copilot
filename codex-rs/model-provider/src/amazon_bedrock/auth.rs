@@ -45,11 +45,9 @@ pub(super) async fn resolve_provider_auth(
     aws: &ModelProviderAwsAuthInfo,
 ) -> Result<SharedAuthProvider> {
     match resolve_auth_method(aws).await? {
-        BedrockAuthMethod::EnvBearerToken { token, .. } => Ok(Arc::new(BearerAuthProvider {
-            token: Some(token),
-            account_id: None,
-            is_fedramp_account: false,
-        })),
+        BedrockAuthMethod::EnvBearerToken { token, .. } => {
+            Ok(Arc::new(BearerAuthProvider::new(token)))
+        }
         BedrockAuthMethod::AwsSdkAuth { context } => {
             Ok(Arc::new(BedrockMantleSigV4AuthProvider::new(context)))
         }

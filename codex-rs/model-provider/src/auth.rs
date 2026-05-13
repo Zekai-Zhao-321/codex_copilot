@@ -83,6 +83,13 @@ pub(crate) fn resolve_provider_auth(
         return Ok(Arc::new(auth));
     }
 
+    if provider.is_github_copilot() {
+        return Ok(match auth {
+            Some(auth) if auth.is_github_copilot_auth() => auth_provider_from_auth(auth),
+            _ => unauthenticated_auth_provider(),
+        });
+    }
+
     Ok(match auth {
         Some(auth) => auth_provider_from_auth(auth),
         None => unauthenticated_auth_provider(),
@@ -106,6 +113,9 @@ fn bearer_auth_for_provider(
 /// Builds request-header auth for a first-party Codex auth snapshot.
 pub fn auth_provider_from_auth(auth: &CodexAuth) -> SharedAuthProvider {
     match auth {
+        CodexAuth::GitHubCopilot(_) => Arc::new(BearerAuthProvider::github_copilot(
+            auth.get_token().unwrap_or_default(),
+        )),
         CodexAuth::AgentIdentity(auth) => {
             Arc::new(AgentIdentityAuthProvider { auth: auth.clone() })
         }
@@ -114,6 +124,7 @@ pub fn auth_provider_from_auth(auth: &CodexAuth) -> SharedAuthProvider {
                 token: auth.get_token().ok(),
                 account_id: auth.get_account_id(),
                 is_fedramp_account: auth.is_fedramp_account(),
+                github_copilot: false,
             })
         }
     }
@@ -122,6 +133,7 @@ pub fn auth_provider_from_auth(auth: &CodexAuth) -> SharedAuthProvider {
 #[cfg(test)]
 mod tests {
     use codex_model_provider_info::WireApi;
+    use codex_model_provider_info::create_github_copilot_provider;
     use codex_model_provider_info::create_oss_provider_with_base_url;
 
     use super::*;
@@ -131,6 +143,17 @@ mod tests {
         let provider =
             create_oss_provider_with_base_url("http://localhost:11434/v1", WireApi::Responses);
         let auth = resolve_provider_auth(/*auth*/ None, &provider).expect("auth should resolve");
+
+        assert!(auth.to_auth_headers().is_empty());
+    }
+
+    #[test]
+    fn github_copilot_provider_does_not_reuse_openai_api_key_auth() {
+        let provider = create_github_copilot_provider();
+        let auth_snapshot = CodexAuth::from_api_key("sk-openai");
+
+        let auth =
+            resolve_provider_auth(Some(&auth_snapshot), &provider).expect("auth should resolve");
 
         assert!(auth.to_auth_headers().is_empty());
     }

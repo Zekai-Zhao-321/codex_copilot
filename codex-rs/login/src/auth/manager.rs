@@ -29,6 +29,7 @@ pub use crate::auth::agent_identity::AgentIdentityAuth;
 pub use crate::auth::storage::AgentIdentityAuthRecord;
 pub use crate::auth::storage::AuthDotJson;
 use crate::auth::storage::AuthStorageBackend;
+pub use crate::auth::storage::GitHubCopilotAuthRecord;
 use crate::auth::storage::create_auth_storage;
 use crate::auth::util::try_parse_error_message;
 use crate::default_client::build_reqwest_client;
@@ -52,6 +53,7 @@ pub enum CodexAuth {
     Chatgpt(ChatgptAuth),
     ChatgptAuthTokens(ChatgptAuthTokens),
     AgentIdentity(AgentIdentityAuth),
+    GitHubCopilot(GitHubCopilotAuth),
 }
 
 impl PartialEq for CodexAuth {
@@ -74,6 +76,11 @@ pub struct ChatgptAuth {
 #[derive(Debug, Clone)]
 pub struct ChatgptAuthTokens {
     state: ChatgptAuthState,
+}
+
+#[derive(Debug, Clone)]
+pub struct GitHubCopilotAuth {
+    record: GitHubCopilotAuthRecord,
 }
 
 #[derive(Debug, Clone)]
@@ -202,6 +209,10 @@ impl CodexAuth {
         auth_credentials_store_mode: AuthCredentialsStoreMode,
         chatgpt_base_url: Option<&str>,
     ) -> std::io::Result<Self> {
+        if let Some(record) = auth_dot_json.github_copilot.clone() {
+            return Ok(Self::GitHubCopilot(GitHubCopilotAuth { record }));
+        }
+
         let auth_mode = auth_dot_json.resolved_mode();
         let client = create_client();
         if auth_mode == ApiAuthMode::ApiKey {
@@ -269,6 +280,7 @@ impl CodexAuth {
             Self::ApiKey(_) => AuthMode::ApiKey,
             Self::Chatgpt(_) | Self::ChatgptAuthTokens(_) => AuthMode::Chatgpt,
             Self::AgentIdentity(_) => AuthMode::AgentIdentity,
+            Self::GitHubCopilot(_) => AuthMode::ApiKey,
         }
     }
 
@@ -278,11 +290,16 @@ impl CodexAuth {
             Self::Chatgpt(_) => ApiAuthMode::Chatgpt,
             Self::ChatgptAuthTokens(_) => ApiAuthMode::ChatgptAuthTokens,
             Self::AgentIdentity(_) => ApiAuthMode::AgentIdentity,
+            Self::GitHubCopilot(_) => ApiAuthMode::ApiKey,
         }
     }
 
     pub fn is_api_key_auth(&self) -> bool {
-        self.auth_mode() == AuthMode::ApiKey
+        matches!(self, Self::ApiKey(_))
+    }
+
+    pub fn is_github_copilot_auth(&self) -> bool {
+        matches!(self, Self::GitHubCopilot(_))
     }
 
     pub fn is_chatgpt_auth(&self) -> bool {
@@ -304,7 +321,10 @@ impl CodexAuth {
     pub fn api_key(&self) -> Option<&str> {
         match self {
             Self::ApiKey(auth) => Some(auth.api_key.as_str()),
-            Self::Chatgpt(_) | Self::ChatgptAuthTokens(_) | Self::AgentIdentity(_) => None,
+            Self::Chatgpt(_)
+            | Self::ChatgptAuthTokens(_)
+            | Self::AgentIdentity(_)
+            | Self::GitHubCopilot(_) => None,
         }
     }
 
@@ -325,6 +345,7 @@ impl CodexAuth {
     pub fn get_token(&self) -> Result<String, std::io::Error> {
         match self {
             Self::ApiKey(auth) => Ok(auth.api_key.clone()),
+            Self::GitHubCopilot(auth) => Ok(auth.record.access_token.clone()),
             Self::Chatgpt(_) | Self::ChatgptAuthTokens(_) => {
                 let access_token = self.get_token_data()?.access_token;
                 Ok(access_token)
@@ -339,6 +360,7 @@ impl CodexAuth {
     pub fn get_account_id(&self) -> Option<String> {
         match self {
             Self::AgentIdentity(auth) => Some(auth.account_id().to_string()),
+            Self::GitHubCopilot(_) => None,
             _ => self.get_current_token_data().and_then(|t| t.account_id),
         }
     }
@@ -347,6 +369,7 @@ impl CodexAuth {
     pub fn is_fedramp_account(&self) -> bool {
         match self {
             Self::AgentIdentity(auth) => auth.is_fedramp_account(),
+            Self::GitHubCopilot(_) => false,
             _ => self
                 .get_current_token_data()
                 .is_some_and(|t| t.id_token.is_fedramp_account()),
@@ -357,6 +380,7 @@ impl CodexAuth {
     pub fn get_account_email(&self) -> Option<String> {
         match self {
             Self::AgentIdentity(auth) => Some(auth.email().to_string()),
+            Self::GitHubCopilot(_) => None,
             _ => self.get_current_token_data().and_then(|t| t.id_token.email),
         }
     }
@@ -365,6 +389,7 @@ impl CodexAuth {
     pub fn get_chatgpt_user_id(&self) -> Option<String> {
         match self {
             Self::AgentIdentity(auth) => Some(auth.chatgpt_user_id().to_string()),
+            Self::GitHubCopilot(_) => None,
             _ => self
                 .get_current_token_data()
                 .and_then(|t| t.id_token.chatgpt_user_id),
@@ -377,6 +402,9 @@ impl CodexAuth {
     pub fn account_plan_type(&self) -> Option<AccountPlanType> {
         if let Self::AgentIdentity(auth) = self {
             return Some(auth.plan_type());
+        }
+        if matches!(self, Self::GitHubCopilot(_)) {
+            return None;
         }
 
         self.get_current_token_data().map(|t| {
@@ -397,7 +425,7 @@ impl CodexAuth {
         let state = match self {
             Self::Chatgpt(auth) => &auth.state,
             Self::ChatgptAuthTokens(auth) => &auth.state,
-            Self::ApiKey(_) | Self::AgentIdentity(_) => return None,
+            Self::ApiKey(_) | Self::AgentIdentity(_) | Self::GitHubCopilot(_) => return None,
         };
         #[expect(clippy::unwrap_used)]
         state.auth_dot_json.lock().unwrap().clone()
@@ -421,6 +449,7 @@ impl CodexAuth {
             }),
             last_refresh: Some(Utc::now()),
             agent_identity: None,
+            github_copilot: None,
         };
 
         let client = create_client();
@@ -440,6 +469,22 @@ impl CodexAuth {
         Self::ApiKey(ApiKeyAuth {
             api_key: api_key.to_owned(),
         })
+    }
+
+    pub fn github_copilot_enterprise_url(&self) -> Option<&str> {
+        match self {
+            Self::GitHubCopilot(auth) => auth.record.enterprise_url.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn github_copilot_api_base_url(&self) -> Option<String> {
+        match self {
+            Self::GitHubCopilot(auth) => Some(crate::github_copilot::copilot_api_base_url(
+                auth.record.enterprise_url.as_deref(),
+            )),
+            _ => None,
+        }
     }
 }
 
@@ -537,6 +582,7 @@ pub fn login_with_api_key(
         tokens: None,
         last_refresh: None,
         agent_identity: None,
+        github_copilot: None,
     };
     save_auth(codex_home, &auth_dot_json, auth_credentials_store_mode)
 }
@@ -559,6 +605,7 @@ pub async fn login_with_access_token(
         tokens: None,
         last_refresh: None,
         agent_identity: Some(access_token.to_string()),
+        github_copilot: None,
     };
     save_auth(codex_home, &auth_dot_json, auth_credentials_store_mode)
 }
@@ -656,7 +703,7 @@ pub async fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<
     if let Some(expected_account_id) = config.forced_chatgpt_workspace_id.as_deref() {
         // workspace is the external identifier for account id.
         let chatgpt_account_id = match auth {
-            CodexAuth::ApiKey(_) => return Ok(()),
+            CodexAuth::ApiKey(_) | CodexAuth::GitHubCopilot(_) => return Ok(()),
             CodexAuth::AgentIdentity(_) => auth.get_account_id(),
             CodexAuth::Chatgpt(_) | CodexAuth::ChatgptAuthTokens(_) => {
                 let token_data = match auth.get_token_data() {
@@ -954,6 +1001,7 @@ impl AuthDotJson {
             tokens: Some(tokens),
             last_refresh: Some(Utc::now()),
             agent_identity: None,
+            github_copilot: None,
         })
     }
 
@@ -1730,7 +1778,9 @@ impl AuthManager {
                 self.refresh_and_persist_chatgpt_token(&chatgpt_auth, token_data.refresh_token)
                     .await
             }
-            CodexAuth::ApiKey(_) | CodexAuth::AgentIdentity(_) => Ok(()),
+            CodexAuth::ApiKey(_) | CodexAuth::GitHubCopilot(_) | CodexAuth::AgentIdentity(_) => {
+                Ok(())
+            }
         };
         if let Err(RefreshTokenError::Permanent(error)) = &result {
             self.record_permanent_refresh_failure_if_unchanged(&attempted_auth, error);

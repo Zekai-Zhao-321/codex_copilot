@@ -86,7 +86,14 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
             codex_otel::start_global_timer("codex.remote_models.fetch_update.duration_ms", &[]);
         let auth = self.auth().await;
         let auth_mode = auth.as_ref().map(CodexAuth::auth_mode);
-        let api_provider = self.provider_info.to_api_provider(auth_mode)?;
+        let mut api_provider = self.provider_info.to_api_provider(auth_mode)?;
+        if self.provider_info.is_github_copilot()
+            && let Some(base_url) = auth
+                .as_ref()
+                .and_then(CodexAuth::github_copilot_api_base_url)
+        {
+            api_provider.base_url = base_url;
+        }
         let api_auth = resolve_provider_auth(auth.as_ref(), &self.provider_info)?;
         let transport = ReqwestTransport::new(build_reqwest_client());
         let auth_telemetry = auth_header_telemetry(api_auth.as_ref());

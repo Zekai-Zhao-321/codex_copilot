@@ -8,6 +8,7 @@ pub struct BearerAuthProvider {
     pub token: Option<String>,
     pub account_id: Option<String>,
     pub is_fedramp_account: bool,
+    pub github_copilot: bool,
 }
 
 impl BearerAuthProvider {
@@ -16,6 +17,16 @@ impl BearerAuthProvider {
             token: Some(token),
             account_id: None,
             is_fedramp_account: false,
+            github_copilot: false,
+        }
+    }
+
+    pub fn github_copilot(token: String) -> Self {
+        Self {
+            token: Some(token),
+            account_id: None,
+            is_fedramp_account: false,
+            github_copilot: true,
         }
     }
 
@@ -24,6 +35,7 @@ impl BearerAuthProvider {
             token: token.map(str::to_string),
             account_id: account_id.map(str::to_string),
             is_fedramp_account: false,
+            github_copilot: false,
         }
     }
 }
@@ -43,6 +55,13 @@ impl AuthProvider for BearerAuthProvider {
         if self.is_fedramp_account {
             let _ = headers.insert("X-OpenAI-Fedramp", HeaderValue::from_static("true"));
         }
+        if self.github_copilot {
+            let _ = headers.insert(
+                "Openai-Intent",
+                HeaderValue::from_static("conversation-edits"),
+            );
+            let _ = headers.insert("x-initiator", HeaderValue::from_static("user"));
+        }
     }
 }
 
@@ -57,6 +76,7 @@ mod tests {
             token: Some("access-token".to_string()),
             account_id: None,
             is_fedramp_account: false,
+            github_copilot: false,
         };
 
         assert_eq!(
@@ -95,6 +115,7 @@ mod tests {
             token: Some("access-token".to_string()),
             account_id: Some("workspace-123".to_string()),
             is_fedramp_account: true,
+            github_copilot: false,
         };
         let mut headers = HeaderMap::new();
 
@@ -105,6 +126,33 @@ mod tests {
                 .get("X-OpenAI-Fedramp")
                 .and_then(|value| value.to_str().ok()),
             Some("true")
+        );
+    }
+
+    #[test]
+    fn github_copilot_auth_provider_adds_copilot_headers() {
+        let auth = BearerAuthProvider::github_copilot("ghu-test".to_string());
+        let mut headers = HeaderMap::new();
+
+        auth.add_auth_headers(&mut headers);
+
+        assert_eq!(
+            headers
+                .get(http::header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("Bearer ghu-test")
+        );
+        assert_eq!(
+            headers
+                .get("Openai-Intent")
+                .and_then(|value| value.to_str().ok()),
+            Some("conversation-edits")
+        );
+        assert_eq!(
+            headers
+                .get("x-initiator")
+                .and_then(|value| value.to_str().ok()),
+            Some("user")
         );
     }
 }

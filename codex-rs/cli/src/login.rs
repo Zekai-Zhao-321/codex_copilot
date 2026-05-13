@@ -15,6 +15,7 @@ use codex_login::CodexAuth;
 use codex_login::ServerOptions;
 use codex_login::login_with_access_token;
 use codex_login::login_with_api_key;
+use codex_login::login_with_github_copilot;
 use codex_login::logout_with_revoke;
 use codex_login::run_device_code_login;
 use codex_login::run_login_server;
@@ -222,6 +223,32 @@ pub async fn run_login_with_access_token(
     }
 }
 
+pub async fn run_login_with_github_copilot(
+    cli_config_overrides: CliConfigOverrides,
+    enterprise_url: Option<String>,
+) -> ! {
+    let config = load_config_or_exit(cli_config_overrides).await;
+    let _login_log_guard = init_login_file_logging(&config);
+    tracing::info!("starting GitHub Copilot login flow");
+
+    match login_with_github_copilot(
+        &config.codex_home,
+        codex_login::GitHubCopilotLoginOptions { enterprise_url },
+        config.cli_auth_credentials_store_mode,
+    )
+    .await
+    {
+        Ok(_) => {
+            eprintln!("{LOGIN_SUCCESS_MESSAGE}");
+            std::process::exit(0);
+        }
+        Err(e) => {
+            eprintln!("Error logging in with GitHub Copilot: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 pub fn read_api_key_from_stdin() -> String {
     read_stdin_secret(
         "--with-api-key expects the API key on stdin. Try piping it, e.g. `printenv OPENAI_API_KEY | codex login --with-api-key`.",
@@ -373,6 +400,14 @@ pub async fn run_login_status(cli_config_overrides: CliConfigOverrides) -> ! {
     .await
     {
         Ok(Some(auth)) => match auth.auth_mode() {
+            _ if auth.is_github_copilot_auth() => {
+                if let Some(domain) = auth.github_copilot_enterprise_url() {
+                    eprintln!("Logged in using GitHub Copilot Enterprise ({domain})");
+                } else {
+                    eprintln!("Logged in using GitHub Copilot");
+                }
+                std::process::exit(0);
+            }
             AuthMode::ApiKey => match auth.get_token() {
                 Ok(api_key) => {
                     eprintln!("Logged in using an API key - {}", safe_format_key(&api_key));

@@ -88,6 +88,9 @@ impl<T: HttpTransport> ResponsesClient<T> {
         }
 
         let mut headers = extra_headers;
+        if self.session.provider().is_github_copilot_endpoint() && contains_image_input(&body) {
+            insert_header(&mut headers, "Copilot-Vision-Request", "true");
+        }
         if let Some(ref thread_id) = thread_id {
             insert_header(&mut headers, "x-client-request-id", thread_id);
         }
@@ -149,5 +152,50 @@ impl<T: HttpTransport> ResponsesClient<T> {
             self.sse_telemetry.clone(),
             turn_state,
         ))
+    }
+}
+
+fn contains_image_input(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            map.get("type").and_then(Value::as_str) == Some("input_image")
+                || map.contains_key("image_url")
+                || map.values().any(contains_image_input)
+        }
+        Value::Array(values) => values.iter().any(contains_image_input),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn detects_nested_image_input() {
+        let body = json!({
+            "input": [{
+                "role": "user",
+                "content": [
+                    {"type": "input_text", "text": "describe this"},
+                    {"type": "input_image", "image_url": "data:image/png;base64,AAA"}
+                ]
+            }]
+        });
+
+        assert!(contains_image_input(&body));
+    }
+
+    #[test]
+    fn ignores_text_only_input() {
+        let body = json!({
+            "input": [{
+                "role": "user",
+                "content": [{"type": "input_text", "text": "hello"}]
+            }]
+        });
+
+        assert!(!contains_image_input(&body));
     }
 }

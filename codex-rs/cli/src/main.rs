@@ -20,6 +20,7 @@ use codex_cli::run_login_with_access_token;
 use codex_cli::run_login_with_api_key;
 use codex_cli::run_login_with_chatgpt;
 use codex_cli::run_login_with_device_code;
+use codex_cli::run_login_with_github_copilot;
 use codex_cli::run_logout;
 use codex_cloud_tasks::Cli as CloudTasksCli;
 use codex_exec::Cli as ExecCli;
@@ -387,6 +388,20 @@ struct LoginCommand {
 
     #[arg(long = "device-auth")]
     use_device_code: bool,
+
+    #[arg(
+        long = "github-copilot",
+        help = "Sign in with GitHub Copilot using GitHub device authorization"
+    )]
+    github_copilot: bool,
+
+    #[arg(
+        long = "github-enterprise-url",
+        value_name = "URL_OR_DOMAIN",
+        requires = "github_copilot",
+        help = "GitHub Enterprise URL or domain for GitHub Copilot Enterprise/data residency"
+    )]
+    github_enterprise_url: Option<String>,
 
     /// EXPERIMENTAL: Use custom OAuth issuer base URL (advanced)
     /// Override the OAuth issuer base URL (advanced)
@@ -1083,6 +1098,12 @@ async fn cli_main(arg0_paths: Arg0DispatchPaths) -> anyhow::Result<()> {
                             "Choose one login credential source: --with-api-key or --with-access-token."
                         );
                         std::process::exit(1);
+                    } else if login_cli.github_copilot {
+                        run_login_with_github_copilot(
+                            login_cli.config_overrides,
+                            login_cli.github_enterprise_url,
+                        )
+                        .await;
                     } else if login_cli.use_device_code {
                         run_login_with_device_code(
                             login_cli.config_overrides,

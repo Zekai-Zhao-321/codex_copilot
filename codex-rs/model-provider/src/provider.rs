@@ -118,8 +118,17 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
     /// Returns provider configuration adapted for the API client.
     async fn api_provider(&self) -> codex_protocol::error::Result<Provider> {
         let auth = self.auth().await;
-        self.info()
-            .to_api_provider(auth.as_ref().map(CodexAuth::auth_mode))
+        let mut provider = self
+            .info()
+            .to_api_provider(auth.as_ref().map(CodexAuth::auth_mode))?;
+        if self.info().is_github_copilot()
+            && let Some(base_url) = auth
+                .as_ref()
+                .and_then(CodexAuth::github_copilot_api_base_url)
+        {
+            provider.base_url = base_url;
+        }
+        Ok(provider)
     }
 
     /// Returns the provider base URL that will be used at request time.
@@ -209,7 +218,9 @@ impl ModelProvider for ConfiguredModelProvider {
                     Some(auth)
                 })
                 .map(|auth| match &auth {
-                    CodexAuth::ApiKey(_) => Ok(ProviderAccount::ApiKey),
+                    CodexAuth::ApiKey(_) | CodexAuth::GitHubCopilot(_) => {
+                        Ok(ProviderAccount::ApiKey)
+                    }
                     CodexAuth::Chatgpt(_)
                     | CodexAuth::ChatgptAuthTokens(_)
                     | CodexAuth::AgentIdentity(_) => {
