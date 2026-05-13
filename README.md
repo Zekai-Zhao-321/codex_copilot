@@ -50,6 +50,35 @@ Run `codex` and select **Sign in with ChatGPT**. We recommend signing into your 
 
 You can also use Codex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
 
+### Using this fork with GitHub Copilot
+
+This fork adds a `github-copilot` model provider backed by GitHub Copilot OAuth
+device authorization. A paid Copilot entitlement is required.
+
+```shell
+codex login --github-copilot
+codex -c model_provider=github-copilot
+```
+
+For GitHub Enterprise or data-residency deployments, provide the Enterprise host
+used for sign-in:
+
+```shell
+codex login --github-copilot --github-enterprise-url ghe.example.com
+codex -c model_provider=github-copilot
+```
+
+GitHub.com requests use `https://api.githubcopilot.com`; Enterprise requests use
+`https://copilot-api.<enterprise-domain>`. Tokens are stored locally in Codex's
+auth storage and are kept separate from OpenAI/ChatGPT credentials.
+
+### Privacy changes in this fork
+
+Codex analytics, OpenTelemetry export, Statsig export, feedback upload, and
+Sentry upload paths are disabled. Normal operation should only make network
+requests for explicit user actions such as GitHub/Copilot login, model
+discovery, inference, or user-requested GitHub operations.
+
 ## Docs
 
 - [**Codex Documentation**](https://developers.openai.com/codex)

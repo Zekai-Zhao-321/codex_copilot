@@ -1,6 +1,9 @@
 # codex-otel
 
-`codex-otel` is the OpenTelemetry integration crate for Codex. It provides:
+`codex-otel` is the local telemetry API crate for this fork. Network export is
+disabled in this privacy-focused build, so `OtelProvider::from` always returns
+`Ok(None)` and does not install log, trace, metric, Statsig, or OTLP exporters.
+It still provides:
 
 - Provider wiring for log/trace/metric exporters (`codex_otel::OtelProvider`
   and `codex_otel::provider`).
@@ -10,46 +13,8 @@
 
 ## Tracing and logs
 
-Create an OTEL provider from `OtelSettings`. The provider also configures
-metrics (when enabled), then attach its layers to your `tracing_subscriber`
-registry:
-
-```rust
-use codex_otel::config::OtelExporter;
-use codex_otel::config::OtelHttpProtocol;
-use codex_otel::config::OtelSettings;
-use codex_otel::OtelProvider;
-use tracing_subscriber::prelude::*;
-
-let settings = OtelSettings {
-    environment: "dev".to_string(),
-    service_name: "codex-cli".to_string(),
-    service_version: env!("CARGO_PKG_VERSION").to_string(),
-    codex_home: std::path::PathBuf::from("/tmp"),
-    exporter: OtelExporter::OtlpHttp {
-        endpoint: "https://otlp.example.com".to_string(),
-        headers: std::collections::HashMap::new(),
-        protocol: OtelHttpProtocol::Binary,
-        tls: None,
-    },
-    trace_exporter: OtelExporter::OtlpHttp {
-        endpoint: "https://otlp.example.com".to_string(),
-        headers: std::collections::HashMap::new(),
-        protocol: OtelHttpProtocol::Binary,
-        tls: None,
-    },
-    metrics_exporter: OtelExporter::None,
-    span_attributes: std::collections::BTreeMap::new(),
-    tracestate: std::collections::BTreeMap::new(),
-};
-
-if let Some(provider) = OtelProvider::from(&settings)? {
-    let registry = tracing_subscriber::registry()
-        .with(provider.logger_layer())
-        .with(provider.tracing_layer());
-    registry.init();
-}
-```
+`OtelSettings` is retained for config compatibility, but no exporter is created
+from it in this fork.
 
 Configured span attributes and W3C tracestate member fields are applied to
 exported trace spans and propagated trace context:
@@ -96,39 +61,11 @@ let manager = SessionTelemetry::new(
 manager.user_prompt(&prompt_items);
 ```
 
-## Metrics (OTLP or in-memory)
+## Metrics (local only)
 
 Modes:
 
-- OTLP: exports metrics via the OpenTelemetry OTLP exporter (HTTP or gRPC).
 - In-memory: records via `opentelemetry_sdk::metrics::InMemoryMetricExporter` for tests/assertions; call `shutdown()` to flush.
-
-`codex-otel` also provides `OtelExporter::Statsig`, a shorthand for exporting OTLP/HTTP JSON metrics
-to Statsig using Codex-internal defaults.
-
-Statsig ingestion (OTLP/HTTP JSON) example:
-
-```rust
-use codex_otel::config::{OtelExporter, OtelHttpProtocol};
-
-let metrics = MetricsClient::new(MetricsConfig::otlp(
-    "dev",
-    "codex-cli",
-    env!("CARGO_PKG_VERSION"),
-    OtelExporter::OtlpHttp {
-        endpoint: "https://api.statsig.com/otlp".to_string(),
-        headers: std::collections::HashMap::from([(
-            "statsig-api-key".to_string(),
-            std::env::var("STATSIG_SERVER_SDK_SECRET")?,
-        )]),
-        protocol: OtelHttpProtocol::Json,
-        tls: None,
-    },
-))?;
-
-metrics.counter("codex.session_started", 1, &[("source", "tui")])?;
-metrics.histogram("codex.request_latency", 83, &[("route", "chat")])?;
-```
 
 In-memory (tests):
 
