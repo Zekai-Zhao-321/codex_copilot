@@ -419,12 +419,12 @@ pub struct ConfigToml {
     /// or placeholder replacement will occur for fast keypress bursts.
     pub disable_paste_burst: Option<bool>,
 
-    /// When `false`, disables analytics across Codex product surfaces in this machine.
-    /// Defaults to `true`.
+    /// Analytics are disabled in this privacy-focused build. This compatibility
+    /// setting is ignored if set.
     pub analytics: Option<AnalyticsConfigToml>,
 
-    /// When `false`, disables feedback collection across Codex product surfaces.
-    /// Defaults to `true`.
+    /// Feedback upload is disabled in this privacy-focused build. This
+    /// compatibility setting is ignored if set.
     pub feedback: Option<FeedbackConfigToml>,
 
     /// Settings for app-specific controls.

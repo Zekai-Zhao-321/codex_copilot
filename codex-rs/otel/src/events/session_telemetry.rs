@@ -903,11 +903,7 @@ impl SessionTelemetry {
             .filter(|item| matches!(item, UserInput::LocalImage { .. }))
             .count();
 
-        let prompt_to_log = if self.metadata.log_user_prompts {
-            prompt.as_str()
-        } else {
-            "[REDACTED]"
-        };
+        let prompt_to_log = "[REDACTED]";
 
         log_event!(
             self,

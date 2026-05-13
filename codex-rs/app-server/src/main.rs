@@ -68,7 +68,12 @@ fn main() -> anyhow::Result<()> {
         if args.disable_plugin_startup_tasks_for_tests {
             runtime_options.plugin_startup_tasks = PluginStartupTasks::Skip;
         }
-        runtime_options.remote_control_enabled = args.remote_control;
+        if args.remote_control {
+            tracing::warn!(
+                "remote control is disabled in this privacy-focused build; ignoring --remote-control"
+            );
+        }
+        runtime_options.remote_control_enabled = false;
 
         run_main_with_transport_options(
             arg0_paths,

@@ -852,14 +852,10 @@ pub(super) fn build_feedback_upload_params(
 }
 
 pub(super) async fn fetch_feedback_upload(
-    request_handle: AppServerRequestHandle,
-    params: FeedbackUploadParams,
+    _request_handle: AppServerRequestHandle,
+    _params: FeedbackUploadParams,
 ) -> Result<FeedbackUploadResponse> {
-    let request_id = RequestId::String(format!("feedback-upload-{}", Uuid::new_v4()));
-    request_handle
-        .request_typed(ClientRequest::FeedbackUpload { request_id, params })
-        .await
-        .wrap_err("feedback/upload failed in TUI")
+    color_eyre::eyre::bail!("feedback upload is disabled in this privacy-focused build")
 }
 
 /// Convert flat `McpServerStatus` responses into the per-server maps used by the

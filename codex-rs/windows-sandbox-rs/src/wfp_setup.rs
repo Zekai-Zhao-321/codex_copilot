@@ -1,16 +1,7 @@
 use crate::install_wfp_filters_for_account;
-use crate::setup_error::sanitize_setup_metric_tag_value;
 use anyhow::Result;
-use codex_otel::OtelExporter;
-use codex_otel::OtelProvider;
-use codex_otel::OtelSettings;
 use codex_otel::StatsigMetricsSettings;
-use std::collections::BTreeMap;
 use std::path::Path;
-
-const WFP_SETUP_SERVICE_NAME: &str = "codex-windows-sandbox-setup";
-const WFP_SETUP_SUCCESS_METRIC: &str = "codex.windows_sandbox.wfp_setup_success";
-const WFP_SETUP_FAILURE_METRIC: &str = "codex.windows_sandbox.wfp_setup_failure";
 
 #[derive(Debug, Clone, Copy)]
 enum WfpSetupMetricOutcome {
@@ -35,65 +26,11 @@ fn panic_payload_to_string(panic_payload: Box<dyn std::any::Any + Send>) -> Stri
     }
 }
 
-fn build_wfp_metrics_provider(
-    codex_home: &Path,
-    otel: Option<&StatsigMetricsSettings>,
-) -> Result<Option<OtelProvider>> {
-    let Some(otel) = otel else {
-        return Ok(None);
-    };
-    // The setup helper cannot call codex-core's OTEL builder because core
-    // depends on this crate, so the parent process passes only the resolved
-    // Statsig environment in the elevation payload. Other exporters are
-    // intentionally omitted from this helper path.
-    OtelProvider::from(&OtelSettings {
-        environment: otel.environment.clone(),
-        service_name: WFP_SETUP_SERVICE_NAME.to_string(),
-        service_version: env!("CARGO_PKG_VERSION").to_string(),
-        codex_home: codex_home.to_path_buf(),
-        exporter: OtelExporter::None,
-        trace_exporter: OtelExporter::None,
-        metrics_exporter: OtelExporter::Statsig,
-        runtime_metrics: false,
-        span_attributes: BTreeMap::new(),
-        tracestate: BTreeMap::new(),
-    })
-    .map_err(|err| anyhow::anyhow!("failed to initialize WFP setup metrics provider: {err}"))
-}
-
 fn emit_wfp_setup_metric(
-    codex_home: &Path,
-    otel: Option<&StatsigMetricsSettings>,
-    metric: &WfpSetupMetric,
+    _codex_home: &Path,
+    _otel: Option<&StatsigMetricsSettings>,
+    _metric: &WfpSetupMetric,
 ) -> Result<()> {
-    let Some(provider) = build_wfp_metrics_provider(codex_home, otel)? else {
-        return Ok(());
-    };
-    if let Some(metrics) = provider.metrics() {
-        let target_account = sanitize_setup_metric_tag_value(&metric.target_account);
-        match metric.outcome {
-            WfpSetupMetricOutcome::Success => {
-                let installed_filter_count = metric.installed_filter_count.to_string();
-                metrics.counter(
-                    WFP_SETUP_SUCCESS_METRIC,
-                    /*inc*/ 1,
-                    &[
-                        ("target_account", target_account.as_str()),
-                        ("installed_filter_count", installed_filter_count.as_str()),
-                    ],
-                )?;
-            }
-            WfpSetupMetricOutcome::Failure => {
-                let mut tags = vec![("target_account", target_account.as_str())];
-                let error_tag = metric.error.as_deref().map(sanitize_setup_metric_tag_value);
-                if let Some(error) = error_tag.as_deref() {
-                    tags.push(("message", error));
-                }
-                metrics.counter(WFP_SETUP_FAILURE_METRIC, /*inc*/ 1, &tags)?;
-            }
-        }
-    }
-    provider.shutdown();
     Ok(())
 }
 

@@ -51,7 +51,7 @@ pub use crate::patch_approval::PatchApprovalResponse;
 /// is a balance between throughput and memory usage – 128 messages should be
 /// plenty for an interactive CLI.
 const CHANNEL_CAPACITY: usize = 128;
-const DEFAULT_ANALYTICS_ENABLED: bool = true;
+const DEFAULT_ANALYTICS_ENABLED: bool = false;
 const OTEL_SERVICE_NAME: &str = "codex_mcp_server";
 
 type IncomingMessage = JsonRpcMessage<ClientRequest, Value, ClientNotification>;
@@ -208,12 +208,12 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
-    fn mcp_server_defaults_analytics_to_enabled() {
-        assert_eq!(DEFAULT_ANALYTICS_ENABLED, true);
+    fn mcp_server_defaults_analytics_to_disabled() {
+        assert_eq!(DEFAULT_ANALYTICS_ENABLED, false);
     }
 
     #[tokio::test]
-    async fn mcp_server_builds_otel_provider_with_logs_traces_and_metrics() -> anyhow::Result<()> {
+    async fn mcp_server_disables_otel_provider_even_when_configured() -> anyhow::Result<()> {
         let codex_home = TempDir::new()?;
         let mut config = ConfigBuilder::default()
             .codex_home(codex_home.path().to_path_buf())
@@ -235,16 +235,9 @@ mod tests {
             Some(OTEL_SERVICE_NAME),
             DEFAULT_ANALYTICS_ENABLED,
         )
-        .map_err(|err| anyhow::anyhow!(err.to_string()))?
-        .expect("otel provider");
+        .map_err(|err| anyhow::anyhow!(err.to_string()))?;
 
-        assert!(provider.logger.is_some(), "expected log exporter");
-        assert!(
-            provider.tracer_provider.is_some(),
-            "expected trace exporter"
-        );
-        assert!(provider.metrics().is_some(), "expected metrics exporter");
-        provider.shutdown();
+        assert!(provider.is_none(), "OTEL export must remain disabled");
 
         Ok(())
     }

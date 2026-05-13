@@ -10,15 +10,25 @@ pub(crate) fn resolve_config(
     config: OtelConfigToml,
     startup_warnings: &mut Vec<String>,
 ) -> OtelConfig {
-    let log_user_prompt = config.log_user_prompt.unwrap_or(false);
+    if config.log_user_prompt == Some(true) {
+        startup_warnings.push(
+            "Ignoring `otel.log_user_prompt`: prompt logging is disabled in this privacy-focused build."
+                .to_string(),
+        );
+    }
+    let log_user_prompt = false;
     let environment = config
         .environment
         .unwrap_or_else(|| DEFAULT_OTEL_ENVIRONMENT.to_string());
-    let exporter = config.exporter.unwrap_or(OtelExporterKind::None);
-    // OTLP HTTP endpoints are signal-specific in our config, so enabling log
-    // export must not implicitly send spans to a /v1/logs endpoint.
-    let trace_exporter = config.trace_exporter.unwrap_or(OtelExporterKind::None);
-    let metrics_exporter = config.metrics_exporter.unwrap_or(OtelExporterKind::Statsig);
+    if config.exporter.is_some() || config.trace_exporter.is_some() || config.metrics_exporter.is_some() {
+        startup_warnings.push(
+            "Ignoring `otel.*_exporter`: telemetry export is disabled in this privacy-focused build."
+                .to_string(),
+        );
+    }
+    let exporter = OtelExporterKind::None;
+    let trace_exporter = OtelExporterKind::None;
+    let metrics_exporter = OtelExporterKind::None;
     // Provider initialization installs process-global OTEL state. Sanitize
     // user-editable trace metadata here so malformed config is reported as a
     // startup warning instead of making startup fail.

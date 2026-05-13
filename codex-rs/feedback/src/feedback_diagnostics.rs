@@ -46,7 +46,7 @@ impl FeedbackDiagnostics {
             .iter()
             .filter_map(|key| {
                 let value = env.get(*key)?;
-                Some(format!("{key} = {value}"))
+                Some(format!("{key} = {}", redact_proxy_value(value)))
             })
             .collect::<Vec<_>>();
         if !proxy_details.is_empty() {
@@ -88,6 +88,14 @@ impl FeedbackDiagnostics {
     }
 }
 
+fn redact_proxy_value(value: &str) -> &'static str {
+    if value.trim().is_empty() {
+        "[EMPTY]"
+    } else {
+        "[REDACTED_PROXY]"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
@@ -96,7 +104,7 @@ mod tests {
     use super::FeedbackDiagnostics;
 
     #[test]
-    fn collect_from_pairs_reports_raw_values_and_attachment() {
+    fn collect_from_pairs_redacts_values_and_attachment() {
         let diagnostics = FeedbackDiagnostics::collect_from_pairs([
             (
                 "HTTPS_PROXY",
@@ -113,10 +121,9 @@ mod tests {
                     headline: "Proxy environment variables are set and may affect connectivity."
                         .to_string(),
                     details: vec![
-                        "http_proxy = proxy.example.com:8080".to_string(),
-                        "HTTPS_PROXY = https://user:password@secure-proxy.example.com:443?secret=1"
-                            .to_string(),
-                        "all_proxy = socks5h://all-proxy.example.com:1080".to_string(),
+                        "http_proxy = [REDACTED_PROXY]".to_string(),
+                        "HTTPS_PROXY = [REDACTED_PROXY]".to_string(),
+                        "all_proxy = [REDACTED_PROXY]".to_string(),
                     ],
                 },],
             }
@@ -128,9 +135,9 @@ mod tests {
                 r#"Connectivity diagnostics
 
 - Proxy environment variables are set and may affect connectivity.
-  - http_proxy = proxy.example.com:8080
-  - HTTPS_PROXY = https://user:password@secure-proxy.example.com:443?secret=1
-  - all_proxy = socks5h://all-proxy.example.com:1080"#
+  - http_proxy = [REDACTED_PROXY]
+  - HTTPS_PROXY = [REDACTED_PROXY]
+  - all_proxy = [REDACTED_PROXY]"#
                     .to_string()
             )
         );
@@ -144,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn collect_from_pairs_preserves_whitespace_and_empty_values() {
+    fn collect_from_pairs_redacts_values_with_whitespace() {
         let diagnostics =
             FeedbackDiagnostics::collect_from_pairs([("HTTP_PROXY", "  proxy with spaces  ")]);
 
@@ -154,14 +161,14 @@ mod tests {
                 diagnostics: vec![FeedbackDiagnostic {
                     headline: "Proxy environment variables are set and may affect connectivity."
                         .to_string(),
-                    details: vec!["HTTP_PROXY =   proxy with spaces  ".to_string()],
+                    details: vec!["HTTP_PROXY = [REDACTED_PROXY]".to_string()],
                 },],
             }
         );
     }
 
     #[test]
-    fn collect_from_pairs_reports_values_verbatim() {
+    fn collect_from_pairs_redacts_invalid_proxy_values() {
         let proxy_value = "not a valid proxy";
         let diagnostics = FeedbackDiagnostics::collect_from_pairs([("HTTP_PROXY", proxy_value)]);
 
@@ -171,7 +178,7 @@ mod tests {
                 diagnostics: vec![FeedbackDiagnostic {
                     headline: "Proxy environment variables are set and may affect connectivity."
                         .to_string(),
-                    details: vec!["HTTP_PROXY = not a valid proxy".to_string()],
+                    details: vec!["HTTP_PROXY = [REDACTED_PROXY]".to_string()],
                 },],
             }
         );
